@@ -109,6 +109,7 @@
         "apify#practicaltools/apify-reddit-api",
         "apify#scraptik/tiktok-api",
         "apify#scraptik/tiktok-comments-scraper-api",
+        "apify#sherwood/image-upscaler-batch",
         "apify#starvibe/youtube-video-transcript",
         "apify#streamers/youtube-comments-scraper",
         "apify#streamers/youtube-scraper",

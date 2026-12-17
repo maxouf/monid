@@ -1,4 +1,4 @@
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
 import { fromFileUrl } from "@std/path";
 import {
     assembleUsage,
@@ -163,6 +163,11 @@ const CHAIN_COUNTS: Record<string, Record<string, number>> = {
     "johnvc/youtubetranscripts": {
         videoprocessed: 2,
         default_dataset_item: 2,
+    },
+    // chain rows carry no status "ok" → nothing was delivered, nothing bills
+    "sherwood/image-upscaler-batch": {
+        image_upscaled: 0,
+        extra_megapixel: 0,
     },
 };
 
@@ -983,4 +988,85 @@ Deno.test("apify typed state: a poll fed corrupt state.data fails closed (INVALI
         assert(String(error).includes("INVALID_INPUT"), String(error));
     }
     assert(threw, "corrupt state.data must fail closed");
+});
+
+// ---------------------------------------------------------------------------
+// sherwood/image-upscaler-batch (add-apify-sherwood-image-upscaler)
+// ---------------------------------------------------------------------------
+
+const UPSCALER = "apify#sherwood/image-upscaler-batch";
+
+Deno.test("apify#sherwood/image-upscaler-batch: estimate holds every image at the output cap", async () => {
+    const imageUrls = ["a", "b", "c"].map((n) =>
+        `https://example.com/${n}.jpg`
+    );
+    // default cap 16 MP → 12 megapixels above the 4 included, per image
+    assertEquals((await estimateFor(UPSCALER, { imageUrls })).evidence, {
+        image_upscaled: 3,
+        extra_megapixel: 36,
+        actor_start: 1,
+    });
+    // maxImages truncates the list; a 4 MP cap leaves nothing extra; the
+    // face line appears only when its switch is on
+    assertEquals(
+        (await estimateFor(UPSCALER, {
+            imageUrls,
+            maxImages: 2,
+            maxOutputMegapixels: 4,
+            restoreFaces: true,
+        })).evidence,
+        {
+            image_upscaled: 2,
+            extra_megapixel: 0,
+            face_restored: 2,
+            actor_start: 1,
+        },
+    );
+});
+
+Deno.test("apify#sherwood/image-upscaler-batch: only delivered images bill, extra megapixels are rounded up per image", async () => {
+    const fixture = structuredClone(
+        await loadFixture(`${HERE}fixtures/run-succeeded.json`),
+    );
+    fixture.calls[fixture.calls.length - 1].res.body = [
+        // 4 MP included
+        { status: "ok", megapixels: 4, facesRestored: false },
+        // 4.01 → 1 started megapixel; 9.5 → 6
+        { status: "ok", megapixels: 4.01, facesRestored: true },
+        { status: "ok", megapixels: 9.5, facesRestored: true },
+        { status: "skipped", megapixels: 12, facesRestored: false },
+        { status: "error", megapixels: null, facesRestored: false },
+    ];
+    const result = await runEndpoint({
+        unit: await testSealedUnit(UPSCALER),
+        input: inputFor(UPSCALER),
+        mode: "replay",
+        fixture,
+    });
+    assertEquals(result.httpStatus, 200);
+    assertEquals(result.usage.evidence, {
+        image_upscaled: 3,
+        extra_megapixel: 7,
+        face_restored: 2,
+        actor_start: 1,
+    });
+});
+
+Deno.test("apify#sherwood/image-upscaler-batch: inputs the estimate cannot count are rejected", async () => {
+    const ok = "https://example.com/a.jpg";
+    const bodies: RunInput["body"][] = [
+        {},
+        { imageUrls: [] },
+        { imageUrls: [`${ok},https://example.com/b.jpg`] },
+        { imageUrls: [ok], datasetId: "abc" },
+        { imageUrls: [ok], urls: ["https://example.com/b.jpg"] },
+    ];
+    for (const body of bodies) {
+        await assertRejects(
+            () => estimateFor(UPSCALER, body),
+            Error,
+            undefined,
+            JSON.stringify(body),
+        );
+    }
 });

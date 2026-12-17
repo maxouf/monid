@@ -333,6 +333,11 @@
         "listComments_awemeId": "7106594312292453675",
         "listComments_count": 2
     },
+    "sherwood/image-upscaler-batch": {
+        "imageUrls": [
+            "https://storage.googleapis.com/falserverless/example_inputs/seedvr2/image_in.png"
+        ]
+    },
     "starvibe/youtube-video-transcript": {
         "youtube_url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
         "language": "en"
